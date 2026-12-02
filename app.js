@@ -7,8 +7,8 @@
   const DAYS = DATA.days; const byD = {}; DAYS.forEach(x => byD[x.d] = x);
   const SHORT = {Pazartesi:'Pzt',Salı:'Sal',Çarşamba:'Çar',Perşembe:'Per',Cuma:'Cum',Cumartesi:'Cmt',Pazar:'Paz'};
   const TAGS = {
-    hamburger:{t:'Hamburger günü', d:'Hamburger alanlara pilav/makarna yerine ketçap ve mayonezle 150 g patates kızartması verilir. Köfte yurt mutfağında hazırlanır.'},
-    balik:{t:'Balık çıkabilecek gün', d:'Tavuk yemeği yerine balık verilebilir. Balık verilirse pilav/makarna yerine helva tatlısı gelir.'},
+    hamburger:{t:'Hamburger çıkabilir', d:'Izgara köfte yerine hamburger verilebilir. Hamburger verilirse pilav/makarna yerine ketçap ve mayonezle 150 g patates kızartması gelir. Köfte yurt mutfağında hazırlanır.'},
+    balik:{t:'Balık çıkabilir', d:'Kemiksiz tavuk yemeği yerine balık verilebilir. Balık verilirse pilav/makarna yerine helva tatlısı gelir.'},
     kofte:{t:'Köfte değişebilir', d:'Bu köftenin yerine 60 g etli sebze yemeği verilebilir.'}
   };
   const BREAD = 128;
@@ -49,6 +49,43 @@
   }
   const fmt = n => n.toLocaleString('tr-TR');
 
+  /* ---- yerel ayarlar (yalnızca bu tarayıcıda) ---- */
+  const store = {
+    get(k, def){ try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch(e){ return def; } },
+    set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+  };
+  const foldName = s => String(s).toLocaleLowerCase('tr-TR').replace(/[çğıöşüâî]/g, c => ({'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i'}[c])).replace(/\s+/g,' ').trim();
+  let FAV = new Set((store.get('yurt-fav', []) || []).filter(x => typeof x === 'string').slice(0, 200));
+  const dishNames = x => [...x.k.items.filter(it => it.cat !== 'Zeytin').map(it => it.name), ...x.a.courses.flatMap(c => c.opts.map(o => o.name))];
+  const favsOf = x => [...new Set(dishNames(x).filter(n => FAV.has(foldName(n))))];
+  const ICON_STAR = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"/></svg>';
+  function favBtn(name){
+    const on = FAV.has(foldName(name));
+    return `<button class="fav${on?' on':''}" type="button" data-fav="${esc(name)}" aria-pressed="${on}" aria-label="${esc(name)}: ${on?'favorilerden çıkar':'favorilere ekle'}">${ICON_STAR}</button>`;
+  }
+  function toggleFav(name){
+    const k = foldName(name);
+    if (FAV.has(k)) FAV.delete(k); else FAV.add(k);
+    store.set('yurt-fav', [...FAV]);
+    toast(FAV.has(k) ? `“${name}” favorilere eklendi` : `“${name}” favorilerden çıkarıldı`);
+    renderDay(false); refreshFavMarks();
+  }
+  function refreshFavMarks(){
+    document.querySelectorAll('#strip .day').forEach(b => b.classList.toggle('has-fav', favsOf(byD[+b.dataset.d]).length > 0));
+    document.querySelectorAll('#grid .cell[data-d]').forEach(c => {
+      const f = favsOf(byD[+c.dataset.d]); c.classList.toggle('has-fav', f.length > 0);
+      const el = c.querySelector('.cfav'); if (el) el.textContent = f.length ? '★ ' + f.join(', ') : '';
+    });
+  }
+
+  /* ---- bildirim baloncuğu ---- */
+  let toastT;
+  function toast(msg){
+    const t = $('#toast'); t.textContent = msg; t.hidden = false;
+    t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.hidden = true, 250); }, 2200);
+  }
+
   /* ---- şerit ---- */
   function buildStrip(){
     const s = $('#strip'); let h = '';
@@ -85,12 +122,12 @@
   }
   function breakfastHTML(x){
     const rows = x.k.items.map(it => `<li class="row"><span class="cat">${it.cat}</span><div>`+
-      `<div class="nm">${esc(it.name)}${it.yoresel ? '<span class="badge">Yöresel sıcak ürün</span>' : ''}</div>`+
+      `<div class="nm">${esc(it.name)}${it.yoresel ? '<span class="badge">Yöresel sıcak ürün</span>' : ''}${it.cat !== 'Zeytin' ? favBtn(it.name) : ''}</div>`+
       `<div class="meta"><span>${esc(it.g)}</span></div></div></li>`).join('');
     return `<article class="meal sun" aria-labelledby="hK">
       <div class="mhead"><div class="micon" aria-hidden="true">${ICON_SUN}</div>
         <div class="mtitle"><h2 id="hK">Kahvaltı</h2><p>${x.k.items.length} çeşit + ekmek, su ve çay</p></div>
-        <div class="kcal"><b>${esc((x.k.kcal||'').replace('~','≈ '))} kcal</b><small>Listede</small></div></div>
+        <div class="kcal"><b>${esc((x.k.kcal||'').replace('~','≈ '))} kcal</b><small>Listede yazan</small></div></div>
       <ul class="rows">${rows}</ul>
       <div class="fixed"><b>Her gün</b><span>Çeyrek ekmek</span><span>500 ml su</span><span>Çay ya da bitki çayı</span></div>
     </article>`;
@@ -99,7 +136,7 @@
     const r = dinnerRange(x);
     const tag = x.a.tag ? `<div class="tag ${x.a.tag}">${ICON_INFO}<div><b>${TAGS[x.a.tag].t}</b><span>${TAGS[x.a.tag].d}</span></div></div>` : '';
     const rows = x.a.courses.map(c => {
-      const one = o => `<div class="nm">${esc(o.name)}</div>${subHTML(o)}${metaHTML(o)}`;
+      const one = o => `<div class="nm">${esc(o.name)}${favBtn(o.name)}</div>${subHTML(o)}${metaHTML(o)}`;
       const inner = c.opts.length === 1 ? one(c.opts[0])
         : `<div class="opts">${c.opts.map(o => `<div class="opt">${one(o)}</div>`).join('')}</div>`;
       return `<li class="row"><span class="cat">${c.cat}</span><div>${inner}</div></li>`;
@@ -126,6 +163,8 @@
     const r = rel(x.d); const re = $('#dhRel'); re.textContent = r; re.hidden = !r;
     $('#goToday').hidden = !(TODAY && sel !== TODAY);
     syncNav();
+    const f = favsOf(x); const fb = $('#favNote');
+    fb.hidden = !f.length; fb.innerHTML = f.length ? `${ICON_STAR}<span>${rel(x.d) === 'Bugün' ? 'Bugün' : 'Bu gün'} favorin çıkıyor: <b>${esc(f.join(', '))}</b></span>` : '';
     const m = $('#meals');
     m.innerHTML = breakfastHTML(x) + dinnerHTML(x);
     if (animate){
@@ -163,11 +202,13 @@
         (x.a.tag ? `<span class="dot ${x.a.tag}" aria-hidden="true"></span>` : '') +
         `<span class="cl s"><i></i><span class="cx"><em>${esc(ek.name)}</em><small class="cm">${esc(ek.g)}</small></span></span>`+
         `<span class="cl d"><i></i><span class="cx"><em>${esc(mains)}</em><small class="cm">${esc(main ? metaLine(main.opts) : '')}</small></span></span>`+
+        `<span class="cfav"></span>`+
         `<span class="ctot"><span>Kahvaltı</span><b>${esc((x.k.kcal||'').replace('~','≈'))}</b>${r ? `<span>Akşam</span><b>≈${fmt(r[0])}–${fmt(r[1])}</b>` : ''}</span></button>`;
     });
     const g = $('#grid'); g.innerHTML = h;
     g.addEventListener('click', e => { const b = e.target.closest('.cell[data-d]'); if (b){ go(+b.dataset.d); setView('day'); window.scrollTo({top:0}); } });
     gridBuilt = true;
+    refreshFavMarks();
     applyMonthFilter(fold($('#q').value.trim()));
   }
   let gridBuilt = false;
@@ -185,13 +226,20 @@
     if (i < 0) return esc(name);
     return esc(name.slice(0,i)) + '<mark>' + esc(name.slice(i, i+q.length)) + '</mark>' + esc(name.slice(i+q.length));
   }
-  const SUGG = ['Mantı','Baklava','Hamburger','Menemen','Pankek','Köfte','Puding','Kuru Fasulye'];
+  const SUGG = ['Mantı','Baklava','Hamburger','Menemen','Pankek','Köfte','Pişi','Kuru Fasulye','Tiramisu'];
   function search(raw){
     const q = fold(raw.trim()); const box = $('#results');
     applyMonthFilter(q);
     if (!q){
       if (document.activeElement === $('#q') || $('#searchBox').classList.contains('open')){
-        box.innerHTML = `<div class="res-head">Hızlı arama</div><div class="chips sugg">${SUGG.map(s => `<button class="chip" data-q="${s}">${s}</button>`).join('')}</div>`;
+        const from = TODAY || 1;
+        const fd = DAYS.filter(x => x.d >= from && favsOf(x).length);
+        const favPart = FAV.size
+          ? `<div class="res-head">Favorilerinin çıktığı günler</div>` + (fd.length
+              ? `<div class="chips sugg">${fd.map(x => `<button class="chip fav-chip${x.d===TODAY?' today':''}" data-d="${x.d}">★ ${x.d} ${MON3} ${SHORT[x.wd]} · ${esc(favsOf(x).join(', '))}</button>`).join('')}</div>`
+              : `<div class="res-empty">Bu ay kalan günlerde favorin yok.</div>`)
+          : `<div class="res-empty">Yemeklerin yanındaki ☆ işaretine dokunursan favorilerin burada listelenir.</div>`;
+        box.innerHTML = favPart + `<div class="res-head">Hızlı arama</div><div class="chips sugg">${SUGG.map(s => `<button class="chip" data-q="${s}">${s}</button>`).join('')}</div>`;
         box.hidden = false;
       } else box.hidden = true;
       return;
@@ -258,6 +306,35 @@
     }).join('');
   }
 
+  /* ---- paylaş ---- */
+  function shareText(x){
+    const L = [`${x.d} ${MON} ${x.wd} · Yurt menüsü`, '', '☀ Kahvaltı'];
+    x.k.items.forEach(it => L.push('• ' + it.name + (it.g ? ` (${it.g})` : '')));
+    L.push('', '☾ Akşam yemeği');
+    x.a.courses.forEach(c => L.push('• ' + c.opts.map(o => o.name + (o.with ? ' + ' + o.with : '')).join(' ya da ')));
+    if (x.a.tag) L.push('', 'Not: ' + TAGS[x.a.tag].t);
+    L.push('', location.href.split('#')[0] + '#gun-' + x.d);
+    return L.join('\n');
+  }
+  async function share(){
+    const x = byD[sel], text = shareText(x);
+    if (navigator.share && matchMedia('(pointer:coarse)').matches){
+      try { await navigator.share({title: `${x.d} ${MON} menüsü`, text}); return; } catch(e){ if (e && e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text); toast('Menü panoya kopyalandı'); }
+    catch(e){ toast('Kopyalanamadı'); }
+  }
+
+  /* ---- tema ---- */
+  const THEMES = ['auto','light','dark'], THEME_LBL = {auto:'Tema: sistem', light:'Tema: açık', dark:'Tema: koyu'};
+  function applyTheme(t){
+    if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+    const b = $('#themeBtn'); b.dataset.t = t; b.setAttribute('aria-label', THEME_LBL[t] + ' (değiştir)'); b.title = THEME_LBL[t];
+  }
+  let theme = store.get('yurt-tema', 'auto'); if (!THEMES.includes(theme)) theme = 'auto';
+  applyTheme(theme);
+  $('#themeBtn').onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % 3]; store.set('yurt-tema', theme); applyTheme(theme); toast(THEME_LBL[theme]); };
+
   /* ---- başlat ---- */
   $('#brandMonth').textContent = MON + ' ' + Y;
   $('#monthTitle').textContent = MON + ' ' + Y;
@@ -273,6 +350,10 @@
   $('#prev').onclick = $('#bPrev').onclick = () => go(sel - 1);
   $('#next').onclick = $('#bNext').onclick = () => go(sel + 1);
   $('#goToday').onclick = () => go(TODAY);
+  $('#shareBtn').onclick = share;
+  $('#meals').addEventListener('click', e => { const b = e.target.closest('[data-fav]'); if (b) toggleFav(b.dataset.fav); });
+  refreshFavMarks();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { if (view !== b.dataset.v){ setView(b.dataset.v); window.scrollTo({top:0}); } });
   window.addEventListener('hashchange', () => { const h = readHash(); if (!h) return; if (h.d) go(h.d, false); setView(h.v); });
   let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => syncStrip(false), 150); }, {passive:true});
